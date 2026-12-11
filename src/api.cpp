@@ -17,7 +17,7 @@ Il2CppClass* ( *class_from_name )( const Il2CppImage*, const char*, const char* 
 const char* ( *class_get_name )( Il2CppClass* );
 const char* ( *class_get_namespace )( Il2CppClass* );
 Il2CppClass* ( *class_get_parent )( Il2CppClass* );
-Il2CppClass* ( *class_get_image )( Il2CppClass* );
+Il2CppImage* ( *class_get_image )( Il2CppClass* );
 bool ( *class_is_subclass_of )( Il2CppClass*, Il2CppClass*, bool );
 bool ( *class_is_valuetype )( Il2CppClass* );
 Il2CppType* ( *class_get_type )( Il2CppClass* );
@@ -46,7 +46,7 @@ Il2CppClass* ( *class_from_il2cpp_type )( const Il2CppType* );
 
 Il2CppObject* ( *object_unbox )( Il2CppObject* );
 Il2CppClass* ( *object_get_class )( Il2CppObject* );
-size_t ( *array_length )( Il2CppArray* );
+uint32_t ( *array_length )( Il2CppArray* );
 uint16_t* ( *string_chars )( Il2CppString* );
 int32_t ( *string_length )( Il2CppString* );
 

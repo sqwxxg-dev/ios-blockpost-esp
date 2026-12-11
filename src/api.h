@@ -56,7 +56,7 @@ extern Il2CppClass* ( *class_from_name )( const Il2CppImage*, const char*, const
 extern const char* ( *class_get_name )( Il2CppClass* );
 extern const char* ( *class_get_namespace )( Il2CppClass* );
 extern Il2CppClass* ( *class_get_parent )( Il2CppClass* );
-extern Il2CppClass* ( *class_get_image )( Il2CppClass* );
+extern Il2CppImage* ( *class_get_image )( Il2CppClass* );
 extern bool ( *class_is_subclass_of )( Il2CppClass*, Il2CppClass*, bool );
 extern bool ( *class_is_valuetype )( Il2CppClass* );
 extern Il2CppType* ( *class_get_type )( Il2CppClass* );
@@ -85,7 +85,7 @@ extern Il2CppClass* ( *class_from_il2cpp_type )( const Il2CppType* );
 
 extern Il2CppObject* ( *object_unbox )( Il2CppObject* );
 extern Il2CppClass* ( *object_get_class )( Il2CppObject* );
-extern size_t ( *array_length )( Il2CppArray* );
+extern uint32_t ( *array_length )( Il2CppArray* );
 extern uint16_t* ( *string_chars )( Il2CppString* );
 extern int32_t ( *string_length )( Il2CppString* );
 
