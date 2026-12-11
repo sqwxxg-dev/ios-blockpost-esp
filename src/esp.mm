@@ -122,7 +122,6 @@ namespace
         return buffer;
     }
 
-    Il2CppObject* g_component_get_transform_self = nullptr;
     const MethodInfo* g_get_transform = nullptr;
     const MethodInfo* g_get_position = nullptr;
 }

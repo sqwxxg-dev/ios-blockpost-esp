@@ -12,7 +12,7 @@ TWEAK_NAME = BpmEsp
 BpmEsp_FILES = \
 	src/entry.mm \
 	src/api.cpp \
-	src/unity.cpp \
+	src/unity.mm \
 	src/esp.mm \
 	src/overlay.mm \
 	third_party/imgui/imgui.cpp \
