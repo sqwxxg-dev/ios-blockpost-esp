@@ -31,9 +31,12 @@ namespace
                 Il2CppDomain* domain = il2::domain_get( );
                 if ( domain )
                 {
-                    il2::thread_attach( domain );
+                    void* thread = il2::thread_attach ? il2::thread_attach( domain ) : nullptr;
+                    const bool camera = unity::main_camera( ) != nullptr;
+                    if ( thread && il2::thread_detach )
+                        il2::thread_detach( thread );
 
-                    if ( unity::main_camera( ) )
+                    if ( camera )
                     {
                         started = true;
                         break;

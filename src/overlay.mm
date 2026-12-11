@@ -207,7 +207,9 @@
     view.opaque = NO;
     view.backgroundColor = [ UIColor clearColor ];
     view.clearColor = MTLClearColorMake( 0.0, 0.0, 0.0, 0.0 );
-    view.userInteractionEnabled = NO;
+    // Touches must reach this view, otherwise ImGui receives nothing while the
+    // menu is open. The overlay window accepts touches only in that state.
+    view.userInteractionEnabled = YES;
     view.preferredFramesPerSecond = 60;
     view.layer.opaque = NO;
 }
@@ -348,6 +350,8 @@
 @property (nonatomic, strong) UIWindow* window;
 @property (nonatomic, strong) EspCanvasView* canvas;
 @property (nonatomic, strong) MenuViewController* menu;
+@property (nonatomic, strong) UIView* secureField;
+@property (nonatomic, strong) NSTimer* optionsTimer;
 @property (nonatomic, assign) BOOL menuVisible;
 @end
 
@@ -390,10 +394,41 @@
     host.frame = bounds;
     host.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 
-    self.canvas.frame = host.bounds;
+    self.canvas.frame = bounds;
     self.canvas.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [ host addSubview: self.canvas ];
+
+    self.secureField = field;
     return field;
+}
+
+// The secure container can be switched at runtime from the menu; moving the
+// canvas between the window and the text field is cheaper than restarting.
+- (void)sync_options:(NSTimer*)timer
+{
+    if ( !self.window )
+        return;
+
+    UIView* root = self.window.rootViewController.view;
+    if ( !root )
+        return;
+
+    const bool want_secure = Esp::shared( ).options.secure_layer;
+
+    if ( want_secure && !self.secureField )
+    {
+        UIView* secure = [ self secure_host: root.bounds ];
+        [ root addSubview: secure ];
+    }
+    else if ( !want_secure && self.secureField )
+    {
+        self.canvas.frame = root.bounds;
+        self.canvas.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [ root addSubview: self.canvas ];
+
+        [ self.secureField removeFromSuperview ];
+        self.secureField = nil;
+    }
 }
 
 - (void)start
@@ -450,6 +485,12 @@
     self.window.hidden = NO;
 
     [ self install_gestures ];
+
+    self.optionsTimer = [ NSTimer scheduledTimerWithTimeInterval: 0.5
+                                                          target: self
+                                                        selector: @selector( sync_options: )
+                                                        userInfo: nil
+                                                         repeats: YES ];
 }
 
 - (void)install_gestures

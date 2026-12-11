@@ -135,6 +135,8 @@ Esp& Esp::shared( )
 
 void Esp::resolve( )
 {
+    last_resolve_ = now_seconds( );
+
     if ( !il2_setup( ) )
     {
         status_ = "il2cpp not ready";
@@ -149,6 +151,11 @@ void Esp::resolve( )
         object_class_ = unity::find_class( "UnityEngine.CoreModule.dll", "UnityEngine", "Object" );
     if ( object_class_ && !find_objects_method_ )
         find_objects_method_ = unity::find_method( object_class_, "FindObjectsOfType", 1 );
+    if ( !find_objects_method_ )
+    {
+        status_ = "FindObjectsOfType(Type) is not exported";
+        return;
+    }
 
     if ( !g_get_transform )
     {
@@ -232,7 +239,7 @@ void Esp::refresh_metadata( EspEntity& entity )
     {
         if ( Il2CppField* field = unity::find_field( klass, "health" ) )
         {
-            const char* type = il2::type_get_name( il2::field_get_type( field ) );
+            const char* type = il2::type_get_name ? il2::type_get_name( il2::field_get_type( field ) ) : nullptr;
             if ( type && strstr( type, "Int" ) )
             {
                 int32_t raw = 0;
@@ -359,7 +366,10 @@ void Esp::tick( )
 {
     const double now = now_seconds( );
 
-    if ( now - last_resolve_ > 30.0 || candidate_classes_.empty( ) )
+    // Resolving every frame while no class matches would put the whole domain
+    // walk on the frame budget; a four-second retry is enough for the player
+    // object to appear after a match starts.
+    if ( now - last_resolve_ > 30.0 || ( candidate_classes_.empty( ) && now - last_resolve_ > 4.0 ) )
         resolve( );
 
     if ( now - last_refresh_ > 1.5 || entities_.empty( ) )
@@ -423,11 +433,11 @@ std::string Esp::dump_recon( )
         void* iterator = nullptr;
         while ( Il2CppField* field = il2::class_get_fields( klass, &iterator ) )
         {
-            if ( il2::field_is_literal( field ) )
+            if ( il2::field_is_literal && il2::field_is_literal( field ) )
                 continue;
             const char* field_name = il2::field_get_name( field );
             const Il2CppType* field_type = il2::field_get_type( field );
-            const char* type = field_type ? il2::type_get_name( field_type ) : "?";
+            const char* type = field_type && il2::type_get_name ? il2::type_get_name( field_type ) : "?";
             fprintf( file, "  f %-28s %-24s 0x%zx\n", field_name ? field_name : "?",
                      type ? type : "?", il2::field_get_offset( field ) );
         }

@@ -1,5 +1,7 @@
 #include "unity.h"
 
+#include <CoreFoundation/CoreFoundation.h>
+
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -8,28 +10,42 @@
 
 namespace
 {
+    char lower( char c )
+    {
+        return c >= 'A' && c <= 'Z' ? static_cast< char >( c + 32 ) : c;
+    }
+
     bool equals_ignore_case( const char* a, const char* b )
     {
         if ( !a || !b )
             return false;
-        for ( ; *a && *b; ++a, ++b )
+        while ( *a && *b )
         {
-            char ca = *a >= 'A' && *a <= 'Z' ? static_cast< char >( *a + 32 ) : *a;
-            char cb = *b >= 'A' && *b <= 'Z' ? static_cast< char >( *b + 32 ) : *b;
-            if ( ca != cb )
+            if ( lower( *a ) != lower( *b ) )
                 return false;
+            ++a;
+            ++b;
         }
         return *a == *b;
+    }
+
+    bool starts_with_ignore_case( const char* haystack, const char* needle )
+    {
+        for ( size_t i = 0; needle[ i ]; ++i )
+        {
+            if ( !haystack[ i ] || lower( haystack[ i ] ) != lower( needle[ i ] ) )
+                return false;
+        }
+        return true;
     }
 
     bool contains_ignore_case( const char* haystack, const char* needle )
     {
         if ( !haystack || !needle || !*needle )
             return false;
-        const size_t needle_length = strlen( needle );
         for ( const char* p = haystack; *p; ++p )
         {
-            if ( equals_ignore_case( std::string( p, strnlen( p, needle_length ) ).c_str( ), needle ) )
+            if ( starts_with_ignore_case( p, needle ) )
                 return true;
         }
         return false;
@@ -38,6 +54,12 @@ namespace
     Il2CppClass* g_camera_class = nullptr;
     const MethodInfo* g_camera_main = nullptr;
     const MethodInfo* g_world_to_screen = nullptr;
+
+    // Camera.main walks the scene, and the ESP asks for it once per projected
+    // point. A short-lived cache turns hundreds of lookups per frame into one.
+    Il2CppObject* g_camera = nullptr;
+    CFAbsoluteTime g_camera_at = 0.0;
+    const CFTimeInterval camera_cache_seconds = 0.75;
 }
 
 namespace unity
@@ -83,7 +105,7 @@ namespace unity
 
     std::string image_name( Il2CppClass* klass )
     {
-        if ( !klass )
+        if ( !klass || !il2::class_get_image )
             return "";
         Il2CppImage* image = il2::class_get_image( klass );
         if ( !image )
@@ -131,7 +153,7 @@ namespace unity
         void* iterator = nullptr;
         while ( Il2CppField* field = il2::class_get_fields( klass, &iterator ) )
         {
-            if ( il2::field_is_literal( field ) )
+            if ( il2::field_is_literal && il2::field_is_literal( field ) )
                 continue;
             if ( contains_ignore_case( il2::field_get_name( field ), needle ) )
                 return field;
@@ -204,6 +226,10 @@ namespace unity
 
     Il2CppObject* main_camera( )
     {
+        const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent( );
+        if ( g_camera && now - g_camera_at < camera_cache_seconds )
+            return g_camera;
+
         if ( !g_camera_class )
         {
             g_camera_class = find_class( "UnityEngine.CoreModule.dll", "UnityEngine", "Camera" );
@@ -216,7 +242,9 @@ namespace unity
 
         Il2CppException* exception = nullptr;
         Il2CppObject* camera = il2::runtime_invoke( g_camera_main, nullptr, nullptr, &exception );
-        return exception ? nullptr : camera;
+        g_camera = exception ? nullptr : camera;
+        g_camera_at = now;
+        return g_camera;
     }
 
     bool camera_position( Vec3& out )

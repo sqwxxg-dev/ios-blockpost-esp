@@ -59,6 +59,22 @@ void ( *gc_foreach_heap )( Il2CppDomain*, void ( * )( Il2CppObject*, void* ), vo
 
 namespace
 {
+    // RTLD_DEFAULT normally sees UnityFramework because the app links it at
+    // launch. RTLD_NOLOAD covers the case where dyld kept it out of the global
+    // scope: the image is already in the process, this just returns a handle.
+    void* unity_handle( )
+    {
+        static void* handle = nullptr;
+        static bool tried = false;
+        if ( !tried )
+        {
+            tried = true;
+            handle = dlopen( "@executable_path/Frameworks/UnityFramework.framework/UnityFramework",
+                             RTLD_LAZY | RTLD_NOLOAD );
+        }
+        return handle;
+    }
+
     // Every symbol is optional in the sense that a missing one only disables
     // the feature that needs it; setup() reports failure as a whole only when
     // the essentials are gone.
@@ -66,6 +82,11 @@ namespace
     bool bind( T& target, const char* name )
     {
         target = reinterpret_cast< T >( dlsym( RTLD_DEFAULT, name ) );
+        if ( !target )
+        {
+            if ( void* handle = unity_handle( ) )
+                target = reinterpret_cast< T >( dlsym( handle, name ) );
+        }
         return target != nullptr;
     }
 
@@ -78,6 +99,7 @@ bool il2_setup( )
         return true;
 
     bool ok = true;
+    // Essentials: without these nothing in the dylib can work.
     ok &= bind( il2::domain_get, "il2cpp_domain_get" );
     ok &= bind( il2::domain_get_assemblies, "il2cpp_domain_get_assemblies" );
     ok &= bind( il2::assembly_get_image, "il2cpp_assembly_get_image" );
@@ -88,45 +110,51 @@ bool il2_setup( )
 
     ok &= bind( il2::class_from_name, "il2cpp_class_from_name" );
     ok &= bind( il2::class_get_name, "il2cpp_class_get_name" );
-    ok &= bind( il2::class_get_namespace, "il2cpp_class_get_namespace" );
     ok &= bind( il2::class_get_parent, "il2cpp_class_get_parent" );
-    ok &= bind( il2::class_get_image, "il2cpp_class_get_image" );
-    ok &= bind( il2::class_is_subclass_of, "il2cpp_class_is_subclass_of" );
-    ok &= bind( il2::class_is_valuetype, "il2cpp_class_is_valuetype" );
-    ok &= bind( il2::class_get_type, "il2cpp_class_get_type" );
-    ok &= bind( il2::type_get_object, "il2cpp_type_get_object" );
-    ok &= bind( il2::class_get_static_field_data, "il2cpp_class_get_static_field_data" );
 
     ok &= bind( il2::class_get_fields, "il2cpp_class_get_fields" );
     ok &= bind( il2::field_get_name, "il2cpp_field_get_name" );
     ok &= bind( il2::field_get_offset, "il2cpp_field_get_offset" );
     ok &= bind( il2::field_get_type, "il2cpp_field_get_type" );
-    ok &= bind( il2::field_is_literal, "il2cpp_field_is_literal" );
-    ok &= bind( il2::class_get_field_from_name, "il2cpp_class_get_field_from_name" );
     ok &= bind( il2::field_get_value, "il2cpp_field_get_value" );
-    ok &= bind( il2::field_static_get_value, "il2cpp_field_static_get_value" );
 
     ok &= bind( il2::class_get_methods, "il2cpp_class_get_methods" );
     ok &= bind( il2::method_get_name, "il2cpp_method_get_name" );
     ok &= bind( il2::method_get_param_count, "il2cpp_method_get_param_count" );
-    ok &= bind( il2::method_get_return_type, "il2cpp_method_get_return_type" );
     ok &= bind( il2::class_get_method_from_name, "il2cpp_class_get_method_from_name" );
     ok &= bind( il2::runtime_invoke, "il2cpp_runtime_invoke" );
 
-    ok &= bind( il2::type_get_name, "il2cpp_type_get_name" );
-    ok &= bind( il2::type_get_type, "il2cpp_type_get_type" );
-    ok &= bind( il2::class_from_il2cpp_type, "il2cpp_class_from_il2cpp_type" );
+    ok &= bind( il2::class_get_type, "il2cpp_class_get_type" );
+    ok &= bind( il2::type_get_object, "il2cpp_type_get_object" );
 
     ok &= bind( il2::object_unbox, "il2cpp_object_unbox" );
     ok &= bind( il2::object_get_class, "il2cpp_object_get_class" );
     ok &= bind( il2::array_length, "il2cpp_array_length" );
-    ok &= bind( il2::string_chars, "il2cpp_string_chars" );
-    ok &= bind( il2::string_length, "il2cpp_string_length" );
 
-    ok &= bind( il2::thread_attach, "il2cpp_thread_attach" );
-    ok &= bind( il2::thread_detach, "il2cpp_thread_detach" );
-    ok &= bind( il2::gc_disable, "il2cpp_gc_disable" );
-    ok &= bind( il2::gc_enable, "il2cpp_gc_enable" );
+    // Nice to have: each of these degrades gracefully when the export is gone.
+    bind( il2::class_get_namespace, "il2cpp_class_get_namespace" );
+    bind( il2::class_get_image, "il2cpp_class_get_image" );
+    bind( il2::class_is_subclass_of, "il2cpp_class_is_subclass_of" );
+    bind( il2::class_is_valuetype, "il2cpp_class_is_valuetype" );
+    bind( il2::class_get_static_field_data, "il2cpp_class_get_static_field_data" );
+
+    bind( il2::field_is_literal, "il2cpp_field_is_literal" );
+    bind( il2::class_get_field_from_name, "il2cpp_class_get_field_from_name" );
+    bind( il2::field_static_get_value, "il2cpp_field_static_get_value" );
+
+    bind( il2::method_get_return_type, "il2cpp_method_get_return_type" );
+
+    bind( il2::type_get_name, "il2cpp_type_get_name" );
+    bind( il2::type_get_type, "il2cpp_type_get_type" );
+    bind( il2::class_from_il2cpp_type, "il2cpp_class_from_il2cpp_type" );
+
+    bind( il2::string_chars, "il2cpp_string_chars" );
+    bind( il2::string_length, "il2cpp_string_length" );
+
+    bind( il2::thread_attach, "il2cpp_thread_attach" );
+    bind( il2::thread_detach, "il2cpp_thread_detach" );
+    bind( il2::gc_disable, "il2cpp_gc_disable" );
+    bind( il2::gc_enable, "il2cpp_gc_enable" );
 
     // Optional: only the recon pass needs the heap walker.
     bind( il2::gc_foreach_heap, "il2cpp_gc_foreach_heap" );
