@@ -1,0 +1,127 @@
+name: Build
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Cross-compiled for arm64; the Intel pool allocates immediately and the
+    # only Homebrew formula needed is make, which has no dependencies.
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+
+    env:
+      THEOS: ${{ github.workspace }}/.theos-sdk
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_UPGRADE: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          # .ONESHELL in the Theos makefiles needs GNU make; macOS ships 3.81.
+          brew install make
+
+          # Theos signs its output with `ldid`; this image would have to build
+          # openssl from source for it. tools/ldid wraps codesign instead, and
+          # the dylib is re-signed by whatever sideloads the IPA anyway.
+          mkdir -p "$RUNNER_TEMP/bin"
+          install -m 755 tools/ldid "$RUNNER_TEMP/bin/ldid"
+
+          echo "$(brew --prefix make)/libexec/gnubin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Theos
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.THEOS }}
+          key: theos-${{ runner.os }}-${{ runner.arch }}-v1
+
+      - name: Install Theos
+        run: |
+          if [ ! -d "$THEOS/makefiles" ]; then
+            git clone --quiet --recursive --depth 1 https://github.com/theos/theos.git "$THEOS"
+          fi
+          if [ ! -d "$THEOS/sdks/iPhoneOS16.5.sdk" ]; then
+            rm -rf "$THEOS/sdks"
+            git clone --quiet --depth 1 --filter=blob:none --sparse \
+              https://github.com/theos/sdks.git "$THEOS/sdks"
+            git -C "$THEOS/sdks" sparse-checkout set iPhoneOS16.5.sdk
+          fi
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        run: |
+          make -j"$(sysctl -n hw.ncpu)" all
+
+      - name: Package dylib
+        run: |
+          mkdir -p artifacts
+          cp -v .theos/obj/BpmEsp.dylib artifacts/libBpmEsp.dylib
+
+          xcrun install_name_tool -id @executable_path/Frameworks/libBpmEsp.dylib \
+            artifacts/libBpmEsp.dylib
+
+          for rpath in $(otool -l artifacts/libBpmEsp.dylib \
+            | awk '/cmd LC_RPATH/{getline; getline; print $2}'); do
+            xcrun install_name_tool -delete_rpath "$rpath" artifacts/libBpmEsp.dylib
+          done
+
+          if command -v ldid >/dev/null 2>&1; then
+            ldid -S artifacts/libBpmEsp.dylib
+          else
+            codesign --force --sign - artifacts/libBpmEsp.dylib
+          fi
+          ls -la artifacts
+
+      - name: Validate dylib
+        run: |
+          otool -D artifacts/libBpmEsp.dylib
+          file artifacts/libBpmEsp.dylib
+
+          if strings -a artifacts/libBpmEsp.dylib | grep -Eq '/var/jb|\.jbroot'; then
+            echo "::error::rootless paths survived in libBpmEsp.dylib"
+            exit 1
+          fi
+
+          # The constructor opens the overlay; if it were stripped the dylib
+          # would load and do nothing, which looks exactly like a bad inject.
+          # ld64 may encode it in either table, so accept both.
+          has_init=0
+          for section in __mod_init_func __init_offsets; do
+            size=$(otool -l artifacts/libBpmEsp.dylib | awk -v want="$section" '
+                $1 == "sectname" && $2 == want { found = 1 }
+                found && $1 == "size" { print $2; exit }')
+            echo "$section: ${size:-<absent>}"
+            if [ -n "$size" ] && [ "$size" != 0x0000000000000000 ]; then
+              has_init=1
+            fi
+          done
+          if [ "$has_init" -ne 1 ]; then
+            echo "::error::no initialiser table in libBpmEsp.dylib"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libBpmEsp
+          path: artifacts/libBpmEsp.dylib
+
+      - name: Attach to rolling release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build
+          name: build
+          files: artifacts/libBpmEsp.dylib
+          fail_on_unmatched_files: true
